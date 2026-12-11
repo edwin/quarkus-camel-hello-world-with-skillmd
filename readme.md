@@ -1,33 +1,88 @@
 # Quarkus Camel Hello World
 
-A simple "Hello World" application built with **Quarkus** and **Apache Camel**.
+A sample application built with **Quarkus** and **Apache Camel** that demonstrates how to expose REST endpoints that delegate their work to Camel routes, backed by a relational database using Hibernate ORM with Panache.
 
 ## Project Overview
 
-This project demonstrates a basic integration between Quarkus REST and Apache Camel. It exposes a REST endpoint that triggers a Camel route using `ProducerTemplate`.
+This project combines Quarkus REST, Apache Camel and Hibernate ORM Panache. REST resources act as thin entry points that hand off requests to Camel routes via a `ProducerTemplate`. The routes, in turn, invoke a service/repository layer that persists data to a database.
 
-- **REST Endpoint**: Exposes a GET method at `/` returning a JSON response.
-- **Camel Route**: A simple route from `direct:hello` that sets a constant response body.
-- **Model**: Uses Java 17/21 `record` for the JSON response.
+The application exposes two groups of endpoints:
+
+- **Hello** – a simple demo endpoint returning a JSON message.
+- **Customer** – a full CRUD API over a `Customer` entity persisted in a `t_customer` table.
+
+### Architecture
+
+```
+REST Resource  ->  ProducerTemplate (direct:...)  ->  Camel Route  ->  CustomerService  ->  CustomerRepository (Panache)  ->  Database
+```
+
+- **Resources** (`com.edw.resource`): `HelloResource`, `CustomerResource`.
+- **Routes** (`com.edw.route`): `HelloRoute`, `CustomerRoute` (`RouteBuilder`, `@ApplicationScoped`).
+- **Service** (`com.edw.service`): `CustomerService` (`@ApplicationScoped`, `@Transactional` for write operations).
+- **Repository** (`com.edw.repository`): `CustomerRepository` implementing `PanacheRepositoryBase<Customer, Integer>`.
+- **Model** (`com.edw.model`): `Customer` JPA entity and `HelloResponse` Java `record`.
+
+## REST Endpoints
+
+### Hello
+
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| GET    | `/`  | Returns a JSON greeting (`HelloResponse`) produced by the `direct:hello` Camel route. |
+
+Example response:
+```json
+{
+  "hello": "world",
+  "message": "Camel rocks!"
+}
+```
+
+### Customers
+
+Base path: `/customers` (consumes/produces `application/json`).
+
+| Method | Path              | Description                          | Camel Route               |
+| ------ | ----------------- | ------------------------------------ | ------------------------- |
+| GET    | `/customers`      | List all customers                   | `direct:get-customers`    |
+| GET    | `/customers/{id}` | Get a customer by id                 | `direct:get-customer-by-id` |
+| POST   | `/customers`      | Create a customer (returns 201 + id) | `direct:create-customer`  |
+| PUT    | `/customers/{id}` | Update an existing customer          | `direct:update-customer`  |
+| DELETE | `/customers/{id}` | Delete a customer (returns 204)      | `direct:delete-customer`  |
+
+Customer payload:
+```json
+{
+  "customerName": "John Doe"
+}
+```
 
 ## Tech Stack
 
 - **Java**: 21
-- **Quarkus**: 3.40.1.redhat-00004
-- **Apache Camel Quarkus**: Integrated via BOM
-- **Maven**: Build tool
+- **Quarkus**: 3.40.1.redhat-00004 (Red Hat build, `com.redhat.quarkus.platform`)
+- **Apache Camel Quarkus**: `camel-quarkus-core`, `camel-quarkus-direct`, `camel-quarkus-bean`, `camel-quarkus-jackson` (via `quarkus-camel-bom`)
+- **REST**: `quarkus-rest-jackson`
+- **Persistence**: `quarkus-hibernate-orm-panache`
+- **Database**: MySQL (`quarkus-jdbc-mysql`) in production, H2 in-memory (`quarkus-jdbc-h2`) for tests
+- **Testing**: `quarkus-junit5` + RestAssured
+- **Build tool**: Maven
 
-## Skill Highlights
+## Configuration
 
-This project was developed following the best practices and guidelines defined in the **`quarkus-application-development`** skill.
+Production configuration lives in `src/main/resources/application.properties` and targets MySQL:
 
-Key adherence points from the skill:
-- **Project Structure**: Followed standard Java packaging as per `references/java-packaging.md`.
-- **REST Implementation**: Used `quarkus-rest-jackson` for JSON-based REST APIs (`references/rest.md`).
-- **CDI & Scopes**: Utilized `@ApplicationScoped` for the Camel Route and `@Inject` for dependency injection (`references/config-cdi.md`).
-- **Data Models**: Used Java `record` for DTOs (`HelloResponse.java`), as recommended.
-- **Testing**: Implemented `@QuarkusTest` with **RestAssured** to verify the endpoint functionality (`HelloRouteTest.java`).
-- **Dependency Management**: Extensions added via platform BOMs (Quarkus and Camel Quarkus).
+```properties
+quarkus.datasource.db-kind=mysql
+quarkus.datasource.jdbc.url=${DB_URL:jdbc:mysql://localhost:3306/test_db}
+quarkus.datasource.username=${DB_USER:root}
+quarkus.datasource.password=${DB_PASSWORD:password}
+```
+
+The datasource URL, username and password can be overridden via the `DB_URL`, `DB_USER` and `DB_PASSWORD` environment variables. Schema management is disabled by default (`quarkus.hibernate-orm.schema-management.strategy=none`), so the `t_customer` table is expected to exist.
+
+For tests, the `%test` profile (`src/test/resources/application.properties`) uses an in-memory H2 database with `drop-and-create` schema management and seeds data from `import.sql`.
 
 ## Getting Started
 
@@ -38,7 +93,15 @@ You can run your application in dev mode that enables live coding using:
 ./mvnw compile quarkus:dev
 ```
 
-> **NOTE:** Quarkus now ships with a Dev UI, which is available in dev mode only at http://localhost:8080/q/dev-ui.
+> **NOTE:** Quarkus ships with a Dev UI, available in dev mode only at http://localhost:8080/q/dev-ui.
+
+### Running the tests
+
+```shell script
+./mvnw test
+```
+
+Tests run against an in-memory H2 database, so no external database is required.
 
 ### Packaging and running the application
 
@@ -52,12 +115,12 @@ The application is now runnable using `java -jar target/quarkus-app/quarkus-run.
 
 ### Creating a native executable
 
-You can create a native executable using: 
+You can create a native executable using:
 ```shell script
 ./mvnw package -Pnative
 ```
 
-Or, if you don't have GraalVM installed, you can run the native executable build in a container using: 
+Or, if you don't have GraalVM installed, you can run the native executable build in a container using:
 ```shell script
 ./mvnw package -Pnative -Dquarkus.native.container-build=true
 ```
