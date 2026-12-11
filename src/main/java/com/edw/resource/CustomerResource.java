@@ -20,8 +20,10 @@ public class CustomerResource {
     ProducerTemplate producerTemplate;
 
     @GET
-    public List<Customer> getAll() {
-        return producerTemplate.requestBody("direct:get-customers", null, List.class);
+    public List<Customer> getAll(@QueryParam("page") Integer page) {
+        Map<String, Object> headers = new HashMap<>();
+        headers.put("page", page);
+        return producerTemplate.requestBodyAndHeaders("direct:get-customers", null, headers, List.class);
     }
 
     @GET
